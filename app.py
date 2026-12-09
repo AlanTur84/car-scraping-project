@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 
@@ -8,8 +9,8 @@ from database import (
     save_gaaraas_data
 )
 
+from import_csv import import_csv_files
 from cleaning import clean_data
-
 from scrapers.selenium_scraper import scrape_website
 
 
@@ -29,6 +30,7 @@ st.set_page_config(
 # --------------------------------------------------
 
 create_tables()
+import_csv_files()
 
 
 # --------------------------------------------------
@@ -135,7 +137,8 @@ if page == "No-Code Data":
     else:
 
         st.warning(
-            "No data found. Import your CSV files using import_csv.py."
+            "No data found. Check that the CSV files are present "
+            "in the data folder and contain records."
         )
 
 
@@ -223,7 +226,8 @@ elif page == "Live Web Scraping":
                         ] = source
 
                         st.success(
-                            f"{len(df)} cleaned records collected and saved."
+                            f"{len(df)} cleaned records collected "
+                            "and saved."
                         )
 
                     else:
@@ -323,20 +327,32 @@ elif page == "Dashboard":
 
         with col2:
 
-            average_price = df["price"].mean()
+            average_price = (
+                df["price"].mean()
+                if "price" in df.columns
+                else None
+            )
 
             st.metric(
                 "Average price",
-                f"{average_price:,.0f}" if pd.notna(average_price) else "N/A"
+                f"{average_price:,.0f}"
+                if pd.notna(average_price)
+                else "N/A"
             )
 
         with col3:
 
-            average_year = df["year"].mean()
+            average_year = (
+                df["year"].mean()
+                if "year" in df.columns
+                else None
+            )
 
             st.metric(
                 "Average year",
-                f"{average_year:.0f}" if pd.notna(average_year) else "N/A"
+                f"{average_year:.0f}"
+                if pd.notna(average_year)
+                else "N/A"
             )
 
         st.divider()
@@ -443,12 +459,14 @@ elif page == "Dashboard":
 
             col1, col2, col3 = st.columns(3)
 
+            mileage = df["mileage"].dropna()
+
             with col1:
 
                 st.metric(
                     "Average mileage",
-                    f"{df['mileage'].mean():,.0f}"
-                    if df["mileage"].notna().any()
+                    f"{mileage.mean():,.0f}"
+                    if not mileage.empty
                     else "N/A"
                 )
 
@@ -456,8 +474,8 @@ elif page == "Dashboard":
 
                 st.metric(
                     "Minimum mileage",
-                    f"{df['mileage'].min():,.0f}"
-                    if df["mileage"].notna().any()
+                    f"{mileage.min():,.0f}"
+                    if not mileage.empty
                     else "N/A"
                 )
 
@@ -465,8 +483,8 @@ elif page == "Dashboard":
 
                 st.metric(
                     "Maximum mileage",
-                    f"{df['mileage'].max():,.0f}"
-                    if df["mileage"].notna().any()
+                    f"{mileage.max():,.0f}"
+                    if not mileage.empty
                     else "N/A"
                 )
 
@@ -498,8 +516,7 @@ elif page == "Dashboard":
             )
 
             characteristic_counts = (
-                df[selected_characteristic]
-                .value_counts()
+                df[selected_characteristic].value_counts()
             )
 
             st.bar_chart(
