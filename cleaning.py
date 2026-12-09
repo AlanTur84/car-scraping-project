@@ -1,46 +1,75 @@
+
+import re
 import pandas as pd
+
+
+def convert_to_number(value, column):
+
+    if pd.isna(value):
+        return None
+
+    text = str(value).strip().lower()
+
+    if not text:
+        return None
+
+    # Extract number while preserving decimal values
+    match = re.search(
+        r"\d+(?:[.,]\d+)?",
+        text.replace(" ", "")
+    )
+
+    if not match:
+        return None
+
+    number_text = match.group(0).replace(",", ".")
+
+    try:
+        number = float(number_text)
+    except ValueError:
+        return None
+
+    # Convert prices expressed in millions
+    if column == "price" and any(
+        unit in text
+        for unit in ["million", "millions", "mn"]
+    ):
+        number *= 1_000_000
+
+    return int(number) if number.is_integer() else number
 
 
 def clean_data(df):
 
     df = df.copy()
 
-    # Remove spaces from text columns
+    # Remove unnecessary spaces
     for column in df.select_dtypes(include="object").columns:
 
         df[column] = df[column].apply(
-            lambda x: x.strip() if isinstance(x, str) else x
+            lambda value: value.strip()
+            if isinstance(value, str)
+            else value
         )
 
-    # Replace empty strings with missing values
     df = df.replace("", pd.NA)
 
-    # Convert numeric columns
-    numeric_columns = [
-        "year",
-        "price",
-        "mileage"
-    ]
-
-    for column in numeric_columns:
+    # Convert numerical columns
+    for column in ["year", "price", "mileage"]:
 
         if column in df.columns:
 
-            df[column] = (
-                df[column]
-                .astype("string")
-                .str.replace(r"[^0-9]", "", regex=True)
-            )
-
-            df[column] = pd.to_numeric(
-                df[column],
-                errors="coerce"
+            df[column] = df[column].apply(
+                lambda value: convert_to_number(
+                    value,
+                    column
+                )
             )
 
     # Remove duplicate rows
     df = df.drop_duplicates()
 
-    # Remove records without essential information
+    # Remove rows without essential information
     essential_columns = [
         column
         for column in ["brand", "model", "price"]
@@ -48,12 +77,8 @@ def clean_data(df):
     ]
 
     if essential_columns:
+        df = df.dropna(subset=essential_columns)
 
-        df = df.dropna(
-            subset=essential_columns
-        )
-
-    # Reset index
     df = df.reset_index(drop=True)
 
     return df
