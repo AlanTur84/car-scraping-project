@@ -1,70 +1,207 @@
 
+import time
+import shutil
+
 from selenium import webdriver
 from selenium.webdriver.common.by import By
-import time
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service
 
 
 WEBSITES = {
+
     "Dakar-Auto": {
-        "url_template": "https://dakar-auto.com/senegal/voitures-4?page={page}",
+
+        "url_template":
+            "https://dakar-auto.com/senegal/voitures-4?page={page}",
+
         "container": "div.listings-cards__list-item",
+
         "selectors": {
-            "title": ".listing-card__header__title a",
-            "condition": "small.badge.badge-pill.badge-primary.ml-2",
-            "price": "h3.listing-card__header__price.font-weight-bold.text-uppercase.mb-0",
-            "mileage": "li:nth-of-type(2)",
-            "transmission": "li:nth-of-type(3)",
-            "fuel_type": "li:nth-of-type(4)",
-            "seller": ".time-author a",
-            "image_url": "img",
-            "vehicle_category": "h4.listing-card__header__category.font-weight-lighter.mb-1"
+
+            "title":
+                ".listing-card__header__title a",
+
+            "condition":
+                "small.badge.badge-pill.badge-primary.ml-2",
+
+            "price":
+                "h3.listing-card__header__price.font-weight-bold.text-uppercase.mb-0",
+
+            "mileage":
+                "li:nth-of-type(2)",
+
+            "transmission":
+                "li:nth-of-type(3)",
+
+            "fuel_type":
+                "li:nth-of-type(4)",
+
+            "seller":
+                ".time-author a",
+
+            "image":
+                "img",
+
+            "vehicle_category":
+                "h4.listing-card__header__category.font-weight-lighter.mb-1"
         }
     },
 
+
     "Gaaraas": {
-        "url_template": "https://www.gaaraas.com/fr/users/dakar-auto?page={page}",
+
+        "url_template":
+            "https://www.gaaraas.com/fr/users/dakar-auto?page={page}",
+
         "container": "div.ad-specification",
+
         "selectors": {
-            "brand": ".specification-section h4",
-            "model": ".specification-section h4",
-            "year": ".specification-section h4",
-            "price": "span.price",
-            "mileage": ".title div",
-            "gearbox_type": ".transmission span",
-            "region": "div.location"
+
+            "title":
+                ".specification-section h4",
+
+            "price":
+                "span.price",
+
+            "mileage":
+                ".title div",
+
+            "gearbox_type":
+                ".transmission span",
+
+            "region":
+                "div.location"
         }
     }
 }
 
 
+# Create Chrome browser
 def create_driver():
 
-    options = webdriver.ChromeOptions()
+    options = Options()
+
+    browser_path = (
+        shutil.which("chromium")
+        or shutil.which("chromium-browser")
+        or shutil.which("google-chrome")
+        or "/usr/bin/chromium"
+    )
+
+    options.binary_location = browser_path
 
     options.add_argument("--headless=new")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-gpu")
     options.add_argument("--window-size=1920,1080")
+    options.add_argument("--disable-extensions")
+    options.add_argument("--disable-background-networking")
 
-    driver = webdriver.Chrome(options=options)
+    driver_path = (
+        shutil.which("chromedriver")
+        or "/usr/bin/chromedriver"
+    )
+
+    if not shutil.which("chromedriver"):
+
+        raise RuntimeError(
+            "ChromeDriver was not found. "
+            "Check packages.txt."
+        )
+
+    service = Service(driver_path)
+
+    driver = webdriver.Chrome(
+        service=service,
+        options=options
+    )
 
     return driver
 
 
-def scrape_website(source, limit, max_pages):
-
-    results = []
-
-    website = WEBSITES[source]
-
-    driver = create_driver()
+# Extract text from an element
+def get_text(element, selector):
 
     try:
 
-        for index_page in range(1, max_pages + 1):
+        return element.find_element(
+            By.CSS_SELECTOR,
+            selector
+        ).text.strip()
 
-            url = website["url_template"].format(page=index_page)
+    except Exception:
+
+        return None
+
+
+# Extract an attribute from an element
+def get_attribute(element, selector, attribute):
+
+    try:
+
+        return element.find_element(
+            By.CSS_SELECTOR,
+            selector
+        ).get_attribute(attribute)
+
+    except Exception:
+
+        return None
+
+
+# Split vehicle title into brand, model and year
+def split_vehicle_title(title):
+
+    if not title:
+        return None, None, None
+
+    parts = title.strip().split()
+
+    if not parts:
+        return None, None, None
+
+    brand = parts[0]
+    year = None
+
+    if parts[-1].isdigit() and len(parts[-1]) == 4:
+
+        year = int(parts[-1])
+        model = " ".join(parts[1:-1]) or None
+
+    else:
+
+        model = " ".join(parts[1:]) or None
+
+    return brand, model, year
+
+
+# Main scraping function
+def scrape_website(source, limit, max_pages):
+
+    if source not in WEBSITES:
+
+        raise ValueError(
+            f"Unknown website: {source}"
+        )
+
+    config = WEBSITES[source]
+
+    driver = create_driver()
+
+    records = []
+
+    try:
+
+        for page in range(1, max_pages + 1):
+
+            if len(records) >= limit:
+                break
+
+            url = config["url_template"].format(
+                page=page
+            )
 
             driver.get(url)
 
@@ -72,176 +209,114 @@ def scrape_website(source, limit, max_pages):
 
             containers = driver.find_elements(
                 By.CSS_SELECTOR,
-                website["container"]
+                config["container"]
             )
 
-            if len(containers) == 0:
+            if not containers:
                 break
 
             for container in containers:
 
-                try:
+                if len(records) >= limit:
+                    break
 
-                    row = {}
+                selectors = config["selectors"]
 
-                    if source == "Dakar-Auto":
+                title = get_text(
+                    container,
+                    selectors["title"]
+                )
 
-                        title = container.find_element(
-                            By.CSS_SELECTOR,
-                            website["selectors"]["title"]
-                        ).text.strip()
+                brand, model, year = split_vehicle_title(title)
 
-                        # Separate brand, model and year
-                        parts = title.split()
+                if source == "Dakar-Auto":
 
-                        brand = parts[0] if len(parts) > 0 else None
+                    record = {
 
-                        if len(parts) > 1 and parts[-1].isdigit():
-                            year = parts[-1]
-                            model = " ".join(parts[1:-1])
-                        else:
-                            year = None
-                            model = " ".join(parts[1:])
+                        "brand": brand,
+                        "model": model,
+                        "year": year,
 
-                        row["brand"] = brand
-                        row["model"] = model
-                        row["year"] = year
+                        "condition": get_text(
+                            container,
+                            selectors["condition"]
+                        ),
 
-                        try:
-                            row["condition"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["condition"]
-                            ).text.strip()
-                        except:
-                            row["condition"] = None
+                        "price": get_text(
+                            container,
+                            selectors["price"]
+                        ),
 
-                        try:
-                            row["price"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["price"]
-                            ).text.strip()
-                        except:
-                            row["price"] = None
+                        "mileage": get_text(
+                            container,
+                            selectors["mileage"]
+                        ),
 
-                        try:
-                            row["mileage"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["mileage"]
-                            ).text.strip()
-                        except:
-                            row["mileage"] = None
+                        "transmission": get_text(
+                            container,
+                            selectors["transmission"]
+                        ),
 
-                        try:
-                            row["transmission"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["transmission"]
-                            ).text.strip()
-                        except:
-                            row["transmission"] = None
+                        "fuel_type": get_text(
+                            container,
+                            selectors["fuel_type"]
+                        ),
 
-                        try:
-                            row["fuel_type"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["fuel_type"]
-                            ).text.strip()
-                        except:
-                            row["fuel_type"] = None
+                        "seller": get_text(
+                            container,
+                            selectors["seller"]
+                        ),
 
-                        try:
-                            row["seller"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["seller"]
-                            ).text.strip()
-                        except:
-                            row["seller"] = None
+                        "image_url": get_attribute(
+                            container,
+                            selectors["image"],
+                            "src"
+                        ),
 
-                        try:
-                            row["image_url"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["image_url"]
-                            ).get_attribute("src")
-                        except:
-                            row["image_url"] = None
+                        "vehicle_category": get_text(
+                            container,
+                            selectors["vehicle_category"]
+                        )
+                    }
 
-                        try:
-                            row["vehicle_category"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["vehicle_category"]
-                            ).text.strip()
-                        except:
-                            row["vehicle_category"] = None
+                else:
 
-                    else:
+                    record = {
 
-                        try:
-                            row["brand"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["brand"]
-                            ).text.strip()
-                        except:
-                            row["brand"] = None
+                        "brand": brand,
+                        "model": model,
+                        "year": year,
 
-                        try:
-                            row["model"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["model"]
-                            ).text.strip()
-                        except:
-                            row["model"] = None
+                        "price": get_text(
+                            container,
+                            selectors["price"]
+                        ),
 
-                        try:
-                            row["year"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["year"]
-                            ).text.strip()
-                        except:
-                            row["year"] = None
+                        "mileage": get_text(
+                            container,
+                            selectors["mileage"]
+                        ),
 
-                        try:
-                            row["price"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["price"]
-                            ).text.strip()
-                        except:
-                            row["price"] = None
+                        "gearbox_type": get_text(
+                            container,
+                            selectors["gearbox_type"]
+                        ),
 
-                        try:
-                            row["mileage"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["mileage"]
-                            ).text.strip()
-                        except:
-                            row["mileage"] = None
+                        "region": get_text(
+                            container,
+                            selectors["region"]
+                        )
+                    }
 
-                        try:
-                            row["gearbox_type"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["gearbox_type"]
-                            ).text.strip()
-                        except:
-                            row["gearbox_type"] = None
+                if any(
+                    value not in (None, "")
+                    for value in record.values()
+                ):
 
-                        try:
-                            row["region"] = container.find_element(
-                                By.CSS_SELECTOR,
-                                website["selectors"]["region"]
-                            ).text.strip()
-                        except:
-                            row["region"] = None
+                    records.append(record)
 
-                    results.append(row)
-
-                    if len(results) >= limit:
-                        break
-
-                except Exception as e:
-                    print("Error extracting vehicle:", e)
-                    continue
-
-            if len(results) >= limit:
-                break
+        return records
 
     finally:
-        driver.quit()
 
-    return results
+        driver.quit()
